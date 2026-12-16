@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-layout-ai="columnas">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,8 +7,9 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Poppins:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pusher-js@8.4.0/dist/web/pusher.min.js"></script>
 
   <style>
     /* ── Reset & Base ── */
@@ -664,6 +665,334 @@
       box-shadow: 0 0 12px color-mix(in oklab, var(--c-from, var(--brand)) 50%, transparent);
       opacity: 0.55;
     }
+
+    /* ══════════════════════════════════════════════════════════
+       TOGGLE HUMAN / AI JUDGE + VISTA AI
+       ══════════════════════════════════════════════════════════ */
+    .judge-switch {
+      display: flex;
+      gap: 4px;
+      padding: 5px;
+      margin: 0 auto 4px;
+      width: fit-content;
+      background: rgba(255,255,255,.05);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      backdrop-filter: blur(12px);
+    }
+    .judge-opt {
+      display: inline-flex; align-items: center; gap: 9px;
+      padding: 11px 26px;
+      border: none; border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .82rem; font-weight: 700; letter-spacing: .02em;
+      cursor: pointer;
+      transition: color .2s, background .25s cubic-bezier(.22,1,.36,1);
+      white-space: nowrap;
+    }
+    .judge-opt:hover { color: var(--text2); }
+    .judge-opt.is-on {
+      background: var(--brand);
+      color: #04121F;
+      box-shadow: 0 3px 16px rgba(255, 107, 53, .35);
+    }
+    .judge-ico { font-size: 1em; }
+
+    /* ── Modo AI: el fondo entero cambia a terminal ── */
+    body[data-modo="ai"] {
+      background: #04070A;
+      background-image:
+        linear-gradient(rgba(34,197,94,.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34,197,94,.045) 1px, transparent 1px),
+        radial-gradient(900px 500px at 50% -10%, rgba(34,197,94,.10), transparent 70%);
+      background-size: 44px 44px, 44px 44px, 100% 100%;
+      background-attachment: fixed;
+      color: #C8F5DA;
+    }
+    body[data-modo="ai"]::after { display: none; }
+    body[data-modo="ai"] .solo-humano { visibility: hidden; }
+
+    body[data-modo="ai"] .judge-switch {
+      background: rgba(34,197,94,.06);
+      border-color: rgba(34,197,94,.28);
+    }
+    body[data-modo="ai"] .judge-opt { color: rgba(200,245,218,.55); }
+    body[data-modo="ai"] .judge-opt.is-on {
+      background: #22C55E; color: #04120A;
+      box-shadow: 0 3px 18px rgba(34,197,94,.45);
+    }
+    body[data-modo="ai"] .header,
+    body[data-modo="ai"] footer {
+      background: rgba(6,18,12,.6);
+      border-color: rgba(34,197,94,.18);
+    }
+    body[data-modo="ai"] .header-icon {
+      background: linear-gradient(135deg, #22C55E, #10B981);
+      box-shadow: 0 4px 20px rgba(34,197,94,.35);
+    }
+    body[data-modo="ai"] .header-title { font-family: 'JetBrains Mono', monospace; color: #DFF7E9; }
+    body[data-modo="ai"] .header-title span,
+    body[data-modo="ai"] .header-title em { color: #22C55E; }
+    body[data-modo="ai"] .header-sub { color: rgba(200,245,218,.55); }
+
+    .ai-shell { display: flex; flex-direction: column; gap: 20px; font-family: 'JetBrains Mono', monospace; }
+
+    .ai-prompt {
+      display: flex; align-items: center; gap: 10px;
+      font-size: .92rem; letter-spacing: .02em;
+    }
+    .ai-prompt__sig { color: #22C55E; font-weight: 800; }
+    .ai-prompt__cmd { color: #C8F5DA; }
+    .ai-prompt__cursor {
+      display: inline-block; width: .55ch; height: 1.05em;
+      background: #22C55E; animation: aiBlink 1s steps(2,start) infinite;
+    }
+    @keyframes aiBlink { 0%,49%{opacity:1} 50%,100%{opacity:0} }
+
+    .ai-status {
+      display: inline-flex; align-items: center; gap: 9px;
+      font-size: .72rem; color: rgba(200,245,218,.65);
+      text-transform: uppercase; letter-spacing: .1em;
+    }
+    .ai-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
+    .ai-dot.on { background: #22C55E; box-shadow: 0 0 10px #22C55E; animation: aiPulse 1.6s ease-in-out infinite; }
+    @keyframes aiPulse { 0%,100%{opacity:1} 50%{opacity:.45} }
+
+    .ai-card {
+      background: rgba(6,20,14,.55);
+      border: 1px solid rgba(34,197,94,.22);
+      border-radius: 12px;
+      padding: clamp(16px,2vw,26px);
+      box-shadow: 0 0 0 1px rgba(34,197,94,.05), 0 18px 50px rgba(0,0,0,.5);
+    }
+    .ai-card__head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+      padding-bottom: 12px; margin-bottom: 16px;
+      border-bottom: 1px dashed rgba(34,197,94,.22);
+    }
+    .ai-tag {
+      color: #22C55E; font-size: .7rem; font-weight: 800;
+      text-transform: uppercase; letter-spacing: .12em;
+    }
+    .ai-tag::before { content: "// "; opacity: .55; }
+    .ai-meta { color: rgba(200,245,218,.5); font-size: .7rem; }
+
+    .ai-equipo {
+      font-family: 'Poppins', 'Inter', sans-serif;
+      font-size: clamp(1.5rem, 1.1rem + 1.9vw, 2.9rem);
+      font-weight: 800; color: #fff; line-height: 1.1;
+    }
+    .ai-proyecto { color: rgba(200,245,218,.6); font-size: .82rem; margin-top: 4px; }
+
+    [data-layout-ai="columnas"] .ai-shell {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      align-items: start;
+    }
+    [data-layout-ai="columnas"] .ai-prompt,
+    [data-layout-ai="columnas"] .ai-status,
+    [data-layout-ai="columnas"] .ai-card--preguntas,
+    [data-layout-ai="columnas"] .ai-card--fichas { grid-column: 1 / -1; }
+    [data-layout-ai="columnas"] .ai-split { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    [data-layout-ai="columnas"] .ai-radar-box { height: clamp(240px, 22vw, 340px); }
+    [data-layout-ai="columnas"] .ai-transcript {
+      min-height: clamp(320px, 46vh, 620px);
+      max-height: 62vh;
+    }
+    @media (max-width: 1100px) {
+      [data-layout-ai="columnas"] .ai-shell { grid-template-columns: minmax(0, 1fr); }
+      [data-layout-ai="columnas"] .ai-transcript { min-height: clamp(180px, 30vh, 380px); max-height: 46vh; }
+    }
+
+    .ai-transcript {
+      margin-top: 18px;
+      min-height: clamp(180px, 30vh, 380px);
+      max-height: 46vh; overflow-y: auto;
+      background: rgba(0,0,0,.45);
+      border: 1px solid rgba(34,197,94,.14);
+      border-radius: 9px;
+      padding: clamp(14px,1.6vw,22px);
+      font-size: clamp(.95rem, .8rem + .55vw, 1.5rem);
+      line-height: 1.75; color: #DFF7E9;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .ai-vacio { color: rgba(200,245,218,.35); font-style: italic; }
+    .ai-caret {
+      display: inline-block; width: .5ch; height: 1em;
+      background: #22C55E; vertical-align: text-bottom;
+      animation: aiBlink 1s steps(2,start) infinite;
+    }
+
+    .ai-split { display: grid; gap: 22px; align-items: center; }
+    @media (min-width: 1000px) { .ai-split { grid-template-columns: minmax(0,420px) minmax(0,1fr); } }
+    .ai-radar-box { position: relative; height: clamp(280px, 34vw, 420px); }
+
+    .ai-meters { display: grid; gap: 12px; }
+    @media (min-width: 640px) { .ai-meters { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+
+    .ai-meter {
+      background: rgba(0,0,0,.3);
+      border: 1px solid rgba(34,197,94,.14);
+      border-radius: 9px; padding: 12px 14px;
+    }
+    .ai-meter__top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 9px; }
+    .ai-meter__name { font-size: .74rem; color: rgba(200,245,218,.8); font-weight: 700; letter-spacing: .02em; }
+    .ai-meter__val { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .ai-meter__track { position: relative; height: 8px; background: rgba(255,255,255,.06); border-radius: 99px; overflow: hidden; }
+    .ai-meter__mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.22); z-index: 2; }
+    .ai-meter__fill { height: 100%; border-radius: 99px; transition: width 1.2s cubic-bezier(.22,1,.36,1), background .8s; }
+
+    .ai-ficha {
+      background: rgba(0,0,0,.28);
+      border: 1px solid rgba(34,197,94,.16);
+      border-left: 3px solid #22C55E;
+      border-radius: 9px; padding: 18px 20px;
+    }
+    .ai-ficha + .ai-ficha { margin-top: 14px; }
+    .ai-ficha__nombre { font-family:'Poppins','Inter',sans-serif; font-size: clamp(1.05rem, .95rem + .5vw, 1.35rem); font-weight: 800; color: #fff; line-height: 1.2; }
+    .ai-ficha__proy { font-size: .78rem; color: rgba(200,245,218,.6); margin-top: 2px; }
+
+    .ai-ficha__head {
+      display: flex; align-items: center; gap: 14px;
+      padding-bottom: 14px; margin-bottom: 14px;
+      border-bottom: 1px solid rgba(34,197,94,.14);
+    }
+    .ai-ficha__letra {
+      flex: 0 0 auto;
+      width: 44px; height: 44px; border-radius: 11px;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'JetBrains Mono', monospace; font-size: 1.2rem; font-weight: 800;
+      color: #22C55E; background: rgba(34,197,94,.12);
+      border: 1.5px solid rgba(34,197,94,.35);
+    }
+    .ai-ficha__id { flex: 1; min-width: 0; }
+    .ai-ficha__score { flex: 0 0 auto; text-align: right; }
+    .ai-ficha__num {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: clamp(1.5rem, 1.2rem + 1vw, 2.1rem); font-weight: 800;
+      line-height: 1; color: #22C55E;
+    }
+    .ai-ficha__den {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .6rem; letter-spacing: .1em; text-transform: uppercase;
+      color: rgba(200,245,218,.45); margin-top: 4px;
+    }
+    .ai-ficha__medicion {
+      display: flex; align-items: center; gap: 18px;
+      margin-bottom: 16px; flex-wrap: wrap;
+    }
+    .ai-ficha__radar { flex-shrink: 0; display: block; }
+    .ai-ficha__pills { display: flex; flex-wrap: wrap; gap: 7px; flex: 1; min-width: 190px; }
+    .ai-ficha__pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .68rem; font-weight: 600;
+      padding: 5px 10px; border-radius: 999px;
+      border: 1px solid; white-space: nowrap;
+    }
+    .ai-ficha__pill strong { font-weight: 800; }
+    .ai-ficha__sinmedir {
+      font-family: 'JetBrains Mono', monospace; font-size: .68rem;
+      color: rgba(200,245,218,.4); margin-bottom: 14px; display: block;
+    }
+    @media (max-width: 520px) {
+      .ai-ficha__head { flex-wrap: wrap; }
+      .ai-ficha__score { width: 100%; text-align: left; }
+      .ai-ficha__den { margin-top: 2px; }
+      .ai-ficha__medicion { justify-content: center; gap: 12px; }
+    }
+    .ai-ficha__cuerpo { font-family: 'Poppins', 'Inter', sans-serif; font-size: .86rem; line-height: 1.7; color: rgba(223,247,233,.9); }
+    .ai-ficha__cuerpo strong { color: #fff; }
+
+    .ai-preguntas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: q; }
+    .ai-pregunta {
+      counter-increment: q;
+      display: flex; gap: 12px; align-items: flex-start;
+      padding: 13px 16px;
+      background: rgba(34,197,94,.05);
+      border: 1px solid rgba(34,197,94,.16);
+      border-left: 3px solid #22C55E;
+      border-radius: 8px;
+      font-family: 'Poppins', 'Inter', sans-serif;
+      font-size: clamp(.86rem, .8rem + .3vw, 1.02rem);
+      line-height: 1.55;
+      color: rgba(223,247,233,.94);
+      animation: aiPreguntaEntra .45s ease both;
+    }
+    .ai-pregunta::before {
+      content: counter(q);
+      flex: 0 0 auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .72rem; font-weight: 700;
+      color: #04070A; background: #22C55E;
+      width: 20px; height: 20px; border-radius: 5px;
+      display: flex; align-items: center; justify-content: center;
+      margin-top: 2px;
+    }
+    @keyframes aiPreguntaEntra {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { .ai-pregunta { animation: none; } }
+
+    .ai-ficha__preguntas {
+      margin-top: 14px; padding-top: 12px;
+      border-top: 1px dashed rgba(34,197,94,.2);
+    }
+    .ai-ficha__preguntas .ai-tag { display: block; margin-bottom: 8px; }
+    .ai-ficha__preguntas .ai-pregunta {
+      font-size: .82rem; padding: 9px 12px; animation: none;
+      background: rgba(34,197,94,.035);
+    }
+
+    .ai-hl {
+      background: #34D399; color: #04121F;
+      padding: 1px 4px; border-radius: 4px;
+      font-weight: 600;
+    }
+    .ai-hl--dato { background: #34D399; }
+    .ai-hl--demo { background: #60A5FA; }
+    .ai-hl--flojo { background: #FB923C; }
+    .ai-leyenda {
+      display: flex; flex-wrap: wrap; gap: 16px;
+      margin: 14px 0 10px;
+      font-family: 'JetBrains Mono', monospace; font-size: .68rem;
+      color: rgba(200,245,218,.6);
+    }
+    .ai-leyenda__item { display: inline-flex; align-items: center; gap: 6px; }
+    .ai-leyenda__punto { width: 9px; height: 9px; border-radius: 3px; }
+    .ai-leyenda strong { color: #DFF7E9; }
+
+    .ai-empty { color: rgba(200,245,218,.4); font-style: italic; padding: 26px 0; text-align: center; font-size: .82rem; }
+
+    body[data-modo="ai"] .part-connector {
+      background: linear-gradient(180deg, #22C55E, rgba(34,197,94,0));
+      box-shadow: 0 0 12px rgba(34,197,94,.45);
+    }
+    body[data-modo="ai"] .ai-ficha__cuerpo .ficha-section-title {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: .7rem; letter-spacing: .1em; text-transform: uppercase;
+      color: #22C55E; margin: 16px 0 8px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    body[data-modo="ai"] .ai-ficha__cuerpo .ficha-veredicto { margin-top: 14px; }
+    body[data-modo="ai"] .live-badge {
+      background: rgba(34,197,94,.10);
+      border-color: rgba(34,197,94,.3);
+      color: #22C55E;
+    }
+    body[data-modo="ai"] .live-dot { background: #22C55E; box-shadow: 0 0 8px #22C55E; }
+    body[data-modo="ai"] .btn-ghost {
+      border-color: rgba(34,197,94,.28);
+      color: rgba(200,245,218,.8);
+    }
+    body[data-modo="ai"] .btn-ghost:hover { border-color: #22C55E; color: #22C55E; }
+
+    @media (max-width: 560px) {
+      .judge-opt { padding: 10px 16px; font-size: .74rem; }
+    }
   </style>
 </head>
 <body>
@@ -694,8 +1023,8 @@
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-      <span class="sync-info" id="syncInfo">–</span>
-      <button class="btn btn-ghost" onclick="loadData(true)" style="font-size:.78rem;padding:8px 14px;">
+      <span class="sync-info solo-humano" id="syncInfo">–</span>
+      <button class="btn btn-ghost solo-humano" onclick="loadData(true)" style="font-size:.78rem;padding:8px 14px;">
         ↻ Actualizar
       </button>
       <div class="live-badge">
@@ -705,8 +1034,19 @@
     </div>
   </header>
 
+  <!-- ══ TOGGLE · HUMAN JUDGE / AI JUDGE ══ -->
+  <div class="judge-switch" role="tablist" aria-label="Modo de evaluación">
+    <button class="judge-opt is-on" id="optHumano" role="tab" aria-selected="true" onclick="setModo('humano')">
+      <span class="judge-ico">👤</span> Human Judge
+    </button>
+    <button class="judge-opt" id="optIA" role="tab" aria-selected="false" onclick="setModo('ai')">
+      <span class="judge-ico">◍</span> AI Judge
+    </button>
+  </div>
+
   <div class="part-connector" style="--c-from: var(--brand); --c-to: var(--purple);"></div>
 
+<div id="vistaHumano">
   <!-- ══ CONNECTION STATUS BANNER ══ -->
   <div id="connBanner" class="conn-banner" style="display:none;">
     <span class="conn-icon" id="connIcon"></span>
@@ -842,64 +1182,68 @@
       </div>
     </div>
   </div>
+</div><!-- /vistaHumano -->
 
-  <div class="part-connector" style="--c-from: var(--gold); --c-to: var(--brand);"></div>
+<!-- ══ VISTA · AI JUDGE ══════════════════════════════════════════ -->
+<div id="vistaIA" hidden>
 
-  <!-- ══ SEPARADOR FICHAS ══ -->
-  <div class="section-divider">
-    <div class="section-divider-line"></div>
-    <div class="section-divider-label">Fichas de Evaluación IA</div>
-    <div class="section-divider-line"></div>
+  <div class="ai-shell">
+    <div class="ai-prompt">
+      <span class="ai-prompt__sig">$</span>
+      <span class="ai-prompt__cmd">eci --judge=ai --live</span>
+      <span class="ai-prompt__cursor"></span>
+    </div>
+
+    <!-- Estado -->
+    <div class="ai-status" id="aiStatus">
+      <span class="ai-dot" id="aiDot"></span>
+      <span id="aiStatusText">conectando…</span>
+    </div>
+
+    <!-- Pitch en curso -->
+    <section class="ai-card ai-card--pitch">
+      <div class="ai-card__head">
+        <span class="ai-tag">presentando_ahora</span>
+        <span class="ai-meta" id="aiLecturas"></span>
+      </div>
+      <h2 class="ai-equipo" id="aiEquipo">—</h2>
+      <div class="ai-proyecto" id="aiProyecto"></div>
+      <div class="ai-leyenda" id="aiLeyenda" hidden></div>
+      <div class="ai-transcript" id="aiTranscript">
+        <span class="ai-vacio">esperando audio del orador…</span>
+      </div>
+    </section>
+
+    <!-- Indicadores -->
+    <section class="ai-card ai-card--indicadores">
+      <div class="ai-card__head">
+        <span class="ai-tag">indicadores · 0-100 · 50 = neutro</span>
+      </div>
+      <div class="ai-split">
+        <div class="ai-radar-box"><canvas id="aiRadar"></canvas></div>
+        <div class="ai-meters" id="aiMeters"></div>
+      </div>
+    </section>
+
+    <!-- Preguntas de cierre -->
+    <section class="ai-card ai-card--preguntas" id="aiPreguntasCard" hidden>
+      <div class="ai-card__head">
+        <span class="ai-tag">preguntas_para_el_cierre</span>
+        <span class="ai-meta">generadas en vivo</span>
+      </div>
+      <ol class="ai-preguntas" id="aiPreguntas"></ol>
+    </section>
+
+    <!-- Fichas de Evaluación IA -->
+    <section class="ai-card ai-card--fichas">
+      <div class="ai-card__head">
+        <span class="ai-tag">fichas_generadas</span>
+        <span class="ai-meta" id="aiFichasCount">0</span>
+      </div>
+      <div id="aiFichasList"></div>
+    </section>
   </div>
-
-  <!-- ══ MÓDULO AI ══ -->
-  <div class="card" id="aiModule">
-    <div class="card-accent"></div>
-    <div style="display:flex;align-items:center;gap:16px;margin-bottom:28px;padding-bottom:22px;border-bottom:1px solid var(--border);">
-      <div style="background:linear-gradient(135deg,var(--brand),var(--purple));width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 4px 24px var(--brand-glow);">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a8 8 0 0 1 8 8v4a8 8 0 0 1-16 0v-4a8 8 0 0 1 8-8z"/><path d="M8 21h8"/><path d="M12 21v-3"/><path d="M9 9h.01"/><path d="M15 9h.01"/><path d="M10 13a4 4 0 0 0 4 0"/></svg>
-      </div>
-      <div style="flex:1;">
-        <div style="font-family:'JetBrains Mono',monospace;font-size:1.2rem;font-weight:800;color:var(--text);letter-spacing:-.02em;">Fichas de Evaluación</div>
-        <div style="font-size:.78rem;color:var(--muted);font-weight:500;margin-top:4px;">Análisis ejecutivo generado por Claude · una ficha por grupo presentado</div>
-      </div>
-      <div id="fichasBadge" style="display:none;font-size:.72rem;font-weight:700;padding:5px 14px;border-radius:999px;background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.25);color:var(--green);letter-spacing:.04em;text-transform:uppercase;"></div>
-    </div>
-
-    <!-- Estado: buscando fichas.json -->
-    <div id="aiSetup">
-      <div class="ai-empty-state">
-        <div class="ai-empty-icon">
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" id="fichasIcon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-        </div>
-        <div class="ai-empty-title" id="fichasInfoText">Esperando fichas.json…</div>
-        <div class="ai-empty-sub" id="fichasInfoSub">Cuando terminen los pitches, pedile a Claude en Cowork:<br>
-          <em style="color:var(--text2);">"generá las fichas del transcript"</em><br>
-          El archivo aparece acá automáticamente.
-        </div>
-        <div class="ai-empty-code">fichas.json · carpeta del dashboard</div>
-        <button class="btn btn-ghost" onclick="loadFichas()" style="font-size:.78rem;padding:8px 16px;margin-top:8px;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          Verificar ahora
-        </button>
-      </div>
-    </div>
-
-    <!-- Fichas resultado -->
-    <div id="aiFichas" style="display:none;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:28px;flex-wrap:wrap;gap:12px;">
-        <div>
-          <div style="font-family:'JetBrains Mono',monospace;font-size:1rem;font-weight:700;color:var(--text);" id="fichasHeader">Fichas generadas</div>
-          <div style="font-size:.74rem;color:var(--muted);margin-top:3px;">Evaluación ejecutiva · Demo Day eCommerce Institute</div>
-        </div>
-        <button class="btn btn-ghost" onclick="resetAI()" style="font-size:.75rem;padding:7px 14px;">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          Recargar
-        </button>
-      </div>
-      <div id="fichasContainer" style="display:flex;flex-direction:column;gap:20px;"></div>
-    </div>
-  </div>
+</div><!-- /vistaIA -->
 
 </div><!-- /wrapper -->
 
@@ -907,17 +1251,37 @@
 // ═══════════════════════════════════════════════
 // CONFIG — Google Sheets
 // ═══════════════════════════════════════════════
+const SLUG = 'demo-aiagents-eci';
 const SHEET_ID  = '1q0RMckS9DcJSzmX6RUmlfdfd-PkH_pvK-rcpIrK-5GY';
 // gviz/tq respeta el nombre de hoja correctamente (export?format=csv trae siempre la primera hoja)
 const CSV_URL   = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=Analisis`;
 
 const CRITERIA = [
-  '⚡ Funciona en Vivo',
-  '🧠 Arquitectura Agéntica',
-  '🎯 Relevancia del Caso',
-  '📈 Impacto Medible',
-  '🔥 ¿Me lo Robo?'
+  '⚡ Funciona en Vivo (Los Fierros)',
+  '🧠 Arquitectura Agéntica (El Cerebro)',
+  '🎯 Relevancia del Caso de Uso (El Dolor)',
+  '📈 Impacto Medible (La Aguja)',
+  '🔥 ¿Me lo Robo? (La Envidia Sana)'
 ];
+
+const CRITERIA_SHORT = [
+  'Funciona',
+  'Arquitectura',
+  'Relevancia',
+  'Impacto',
+  '¿Me lo robo?'
+];
+
+const AI_KEYS = [
+  'vivo',
+  'arquitectura',
+  'relevancia',
+  'impacto',
+  'envidia'
+];
+
+let CONFIG_VIVO = null;
+let FICHAS_ESTATICAS = [];
 
 const PALETTE = [
   { border:'#a78bfa', bg:'rgba(167,139,250,.08)' },
@@ -1387,94 +1751,15 @@ function renderTable() {
 }
 
 // ═══════════════════════════════════════════════
-// MÓDULO AI — FICHAS
-// Las fichas las genera Claude leyendo transcript.txt
-// y las guarda como fichas.json en esta misma carpeta.
-// El dashboard solo las levanta y las muestra.
+// FICHAS ESTÁTICAS (fichas.json) + PARSER
 // ═══════════════════════════════════════════════
-
-async function loadFichas() {
+async function cargarFichasEstaticas() {
   try {
-    const res = await fetch('fichas.json?t=' + Date.now(), { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const fichas = await res.json();
-    if (!Array.isArray(fichas) || fichas.length === 0) throw new Error('Archivo vacío');
-
-    const fichasConScores = fichas.map(f => ({
-      ...f,
-      gd: DATA.find(d => d.team.toLowerCase() === (f.group || '').toLowerCase()) || null
-    }));
-
-    document.getElementById('aiSetup').style.display  = 'none';
-    document.getElementById('aiFichas').style.display = 'block';
-    const n = fichas.length;
-    document.getElementById('fichasHeader').textContent =
-      `${n} ficha${n > 1 ? 's' : ''} generada${n > 1 ? 's' : ''}`;
-    const badge = document.getElementById('fichasBadge');
-    badge.style.display = 'flex';
-    badge.textContent = `${n} grupos`;
-    renderFichas(fichasConScores);
-
-  } catch (e) {
-    const infoText = document.getElementById('fichasInfoText');
-    const infoSub  = document.getElementById('fichasInfoSub');
-    if (infoText) { infoText.textContent = 'fichas.json no encontrado'; }
-    if (infoSub)  { infoSub.innerHTML   = 'Cuando terminen los pitches, pedile a Claude en Cowork:<br><em style="color:var(--text2);">"generá las fichas del transcript"</em><br>El archivo aparece acá automáticamente.'; }
-  }
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  setTimeout(loadFichas, 900);
-});
-
-function renderFichas(fichas) {
-  const container = document.getElementById('fichasContainer');
-  container.innerHTML = '';
-
-  fichas.forEach(({ group, proyecto, raw, gd }, idx) => {
-    const pal   = PALETTE[idx % PALETTE.length];
-    const color = pal.border;
-    const media = gd ? gd.media.toFixed(2) : '—';
-    const letter = group.replace(/alumno\s*/i, '').replace(/grupo\s*/i, '').trim().charAt(0);
-    const delay = idx * 0.08;
-
-    const pillsHtml = gd
-      ? CRITERIA.map((c, i) => {
-          const s   = gd.scores[i];
-          const pct = s / 5;
-          const cl  = pct >= .8 ? 'var(--green)' : pct >= .6 ? 'var(--gold)' : 'var(--red)';
-          return `<span class="ficha-pill" style="background:${cl}15;color:${cl};border-color:${cl}40;">${c} <strong>${s.toFixed(1)}</strong></span>`;
-        }).join('')
-      : '';
-
-    const sections = parseFichaRaw(raw || '');
-    const bodyHtml = buildFichaBody(sections, color);
-
-    const el = document.createElement('div');
-    el.className = 'ficha-card';
-    el.style.cssText = `--c:${color}; border-color:${color}30; animation-delay:${delay}s;`;
-    el.innerHTML = `
-      <div style="height:3px;background:linear-gradient(90deg,${color},${color}88,transparent);"></div>
-      <div class="ficha-header">
-        <div class="ficha-letter" style="background:${color}20;border:2px solid ${color}50;color:${color};">
-          ${letter}
-        </div>
-        <div class="ficha-meta">
-          <div class="ficha-group-label">${group}</div>
-          <div class="ficha-project-name" title="${proyecto || ''}">${proyecto || group}</div>
-        </div>
-        <div class="ficha-score-block">
-          <div class="ficha-score-num" style="color:${color};">${media}</div>
-          <div class="ficha-score-label">/ 5.00</div>
-        </div>
-      </div>
-      ${pillsHtml ? `<div class="ficha-pills">${pillsHtml}</div>` : ''}
-      <div class="ficha-body">
-        <div class="ficha-body-inner">${bodyHtml}</div>
-      </div>`;
-
-    container.appendChild(el);
-  });
+    const res = await fetch('/fichas.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data)) FICHAS_ESTATICAS = data;
+  } catch {}
 }
 
 function parseFichaRaw(text) {
@@ -1547,17 +1832,679 @@ function buildFichaBody(sections, accentColor) {
   return html;
 }
 
-function resetAI() {
-  document.getElementById('aiSetup').style.display  = 'flex';
-  document.getElementById('aiFichas').style.display = 'none';
-  loadFichas();
+// ═══════════════════════════════════════════════
+// MODO AI JUDGE (copycat eday-2026-demo-day)
+// ═══════════════════════════════════════════════
+const AI_INTERVALO_MS = 5000;
+const AI_INTERVALO_CON_VIVO_MS = 15000;
+
+let aiModo        = 'humano';
+let primerModo    = true;
+let aiPollTimer   = null;
+let aiRadarChart  = null;
+let aiMetersListo = false;
+let aiEquipoVisto = null;
+
+let aiTextoObjetivo  = '';
+let aiTextoMostrado  = '';
+let aiEscrituraTimer = null;
+
+function pideVistaAI() {
+  const p = location.pathname.replace(/\/+$/, '');
+  return p === '/ai' || p.endsWith('/ai') || location.hash === '#ai';
 }
+
+async function cargarConfigVivo() {
+  try {
+    const res = await fetch(`/api/config?competencia=${encodeURIComponent(SLUG)}`);
+    if (!res.ok) return;
+    const cfg = await res.json();
+    if (cfg && cfg.pusher) CONFIG_VIVO = cfg.pusher;
+  } catch {}
+}
+
+function setModo(modo, sinTocarUrl) {
+  aiModo = modo === 'ai' ? 'ai' : 'humano';
+  const esAI = aiModo === 'ai';
+
+  if (!sinTocarUrl && location.protocol !== 'file:') {
+    const destino = esAI ? '/ai' : '/';
+    if (location.pathname.replace(/\/+$/, '') !== destino) {
+      history.pushState({ modo: aiModo }, '', destino);
+    }
+  }
+
+  document.getElementById('vistaHumano').hidden = esAI;
+  document.getElementById('vistaIA').hidden     = !esAI;
+
+  if (esAI) document.body.dataset.modo = 'ai';
+  else      delete document.body.dataset.modo;
+
+  const bHum = document.getElementById('optHumano');
+  const bIA  = document.getElementById('optIA');
+  bHum.classList.toggle('is-on', !esAI);
+  bIA.classList.toggle('is-on', esAI);
+  bHum.setAttribute('aria-selected', String(!esAI));
+  bIA.setAttribute('aria-selected', String(esAI));
+
+  clearInterval(aiPollTimer);
+  aiPollTimer = null;
+
+  if (esAI) {
+    construirMedidoresAI();
+    refrescarAI();
+    aiPollTimer = setInterval(refrescarAI, AI_INTERVALO_MS);
+    conectarVivo();
+  } else {
+    desconectarVivo();
+    if (aiRadarChart) { aiRadarChart.destroy(); aiRadarChart = null; }
+    if (!primerModo) loadData(false);
+  }
+  primerModo = false;
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function colorMedidor(v) {
+  if (v >= 66) return '#22C55E';
+  if (v >= 45) return '#A3E635';
+  return '#FB923C';
+}
+
+function construirMedidoresAI() {
+  if (aiMetersListo) return;
+  const cont = document.getElementById('aiMeters');
+  cont.innerHTML = CRITERIA.map((nombre, i) => `
+    <div class="ai-meter" id="aiMeter_${AI_KEYS[i]}">
+      <div class="ai-meter__top">
+        <span class="ai-meter__name">${nombre}</span>
+        <span class="ai-meter__val" data-val>50</span>
+      </div>
+      <div class="ai-meter__track">
+        <span class="ai-meter__mid"></span>
+        <div class="ai-meter__fill" data-fill style="width:50%;background:#A3E635;"></div>
+      </div>
+    </div>`).join('');
+  aiMetersListo = true;
+}
+
+function pintarMedidoresAI(metrics) {
+  construirMedidoresAI();
+  AI_KEYS.forEach(k => {
+    const box = document.getElementById('aiMeter_' + k);
+    if (!box) return;
+    const v = Math.max(0, Math.min(100, Number(metrics && metrics[k] != null ? metrics[k] : 50)));
+    const c = colorMedidor(v);
+    box.querySelector('[data-val]').textContent = Math.round(v);
+    box.querySelector('[data-val]').style.color = c;
+    const fill = box.querySelector('[data-fill]');
+    fill.style.width = v + '%';
+    fill.style.background = c;
+  });
+}
+
+function pintarRadarAI(metrics) {
+  const canvas = document.getElementById('aiRadar');
+  if (!canvas || typeof Chart === 'undefined') return;
+  const valores = AI_KEYS.map(k => Math.max(0, Math.min(100, Number(metrics && metrics[k] != null ? metrics[k] : 50))));
+
+  if (aiRadarChart) {
+    aiRadarChart.data.datasets[0].data = valores;
+    aiRadarChart.update('none');
+    return;
+  }
+
+  aiRadarChart = new Chart(canvas.getContext('2d'), {
+    type: 'radar',
+    data: {
+      labels: CRITERIA_SHORT,
+      datasets: [{
+        label: 'Medición IA',
+        data: valores,
+        borderColor: '#22C55E',
+        backgroundColor: 'rgba(34,197,94,.16)',
+        borderWidth: 2,
+        pointBackgroundColor: '#22C55E',
+        pointBorderColor: '#04070A',
+        pointRadius: 4,
+        pointHoverRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 700 },
+      plugins: { legend: { display: false } },
+      scales: {
+        r: {
+          min: 0, max: 100,
+          ticks: { display: false, stepSize: 25 },
+          grid:       { color: 'rgba(34,197,94,.16)' },
+          angleLines: { color: 'rgba(34,197,94,.16)' },
+          pointLabels: {
+            color: 'rgba(200,245,218,.85)',
+            font: { family: "'JetBrains Mono', monospace", size: window.innerWidth < 700 ? 10 : 12, weight: '700' }
+          }
+        }
+      }
+    }
+  });
+}
+
+// ── Transcript con efecto de escritura ────────────────────────────
+function fijarTextoAI(texto, reiniciar) {
+  aiTextoObjetivo = texto || '';
+  if (reiniciar || !aiTextoObjetivo.startsWith(aiTextoMostrado)) {
+    aiTextoMostrado = aiTextoObjetivo;
+    pintarTranscriptAI(false);
+    return;
+  }
+  arrancarEscrituraAI();
+}
+
+function arrancarEscrituraAI() {
+  if (aiEscrituraTimer) return;
+  aiEscrituraTimer = setInterval(() => {
+    const pendiente = aiTextoObjetivo.length - aiTextoMostrado.length;
+    if (pendiente <= 0) {
+      clearInterval(aiEscrituraTimer);
+      aiEscrituraTimer = null;
+      pintarTranscriptAI(false);
+      return;
+    }
+    const paso = Math.max(1, Math.ceil(pendiente / 45));
+    aiTextoMostrado = aiTextoObjetivo.slice(0, aiTextoMostrado.length + paso);
+    pintarTranscriptAI(true);
+  }, 32);
+}
+
+const AI_MARCAS_PUBLICAS = {
+  dato:  { label: 'Evidencia dura', color: '#34D399' },
+  demo:  { label: 'Demo en vivo',   color: '#60A5FA' },
+  flojo: { label: 'Sin respaldo',   color: '#FB923C' },
+};
+
+let aiMarcas = [];
+let aiFirmaMarcas = '';
+
+function segmentarAI(texto, marcas) {
+  const rangos = [];
+  marcas.forEach((m) => {
+    if (!AI_MARCAS_PUBLICAS[m.tipo]) return;
+    const i = texto.indexOf(m.cita);
+    if (i === -1) return;
+    const desde = i, hasta = i + m.cita.length;
+    if (rangos.some((r) => desde < r.hasta && hasta > r.desde)) return;
+    rangos.push({ desde, hasta, tipo: m.tipo });
+  });
+  rangos.sort((a, b) => a.desde - b.desde);
+
+  const seg = [];
+  let cur = 0;
+  rangos.forEach((r) => {
+    if (r.desde > cur) seg.push({ texto: texto.slice(cur, r.desde) });
+    seg.push({ texto: texto.slice(r.desde, r.hasta), tipo: r.tipo });
+    cur = r.hasta;
+  });
+  if (cur < texto.length) seg.push({ texto: texto.slice(cur) });
+  return seg;
+}
+
+function pintarLeyendaAI(segmentos) {
+  const box = document.getElementById('aiLeyenda');
+  if (!box) return;
+  const conteo = {};
+  (segmentos || []).forEach((s) => {
+    if (s.tipo) conteo[s.tipo] = (conteo[s.tipo] || 0) + 1;
+  });
+  const tipos = Object.keys(conteo);
+  box.hidden = tipos.length === 0;
+  box.innerHTML = tipos.map((t) => {
+    const { label, color } = AI_MARCAS_PUBLICAS[t];
+    return `<span class="ai-leyenda__item"><span class="ai-leyenda__punto" style="background:${color}"></span>${label} <strong>${conteo[t]}</strong></span>`;
+  }).join('');
+}
+
+let aiSegBase = { marcas: null, texto: null, segmentos: [] };
+
+function segmentosDelObjetivo() {
+  if (aiSegBase.marcas === aiMarcas && aiSegBase.texto === aiTextoObjetivo) {
+    return aiSegBase.segmentos;
+  }
+  aiSegBase = {
+    marcas: aiMarcas,
+    texto: aiTextoObjetivo,
+    segmentos: segmentarAI(aiTextoObjetivo, aiMarcas),
+  };
+  return aiSegBase.segmentos;
+}
+
+function recortarSegmentos(segmentos, n) {
+  const out = [];
+  let usados = 0;
+  for (const s of segmentos) {
+    if (usados >= n) break;
+    const queda = n - usados;
+    out.push(queda >= s.texto.length ? s : { texto: s.texto.slice(0, queda), tipo: s.tipo });
+    usados += s.texto.length;
+  }
+  return out;
+}
+
+function segmentoAHtml(s) {
+  return s.tipo
+    ? `<mark class="ai-hl ai-hl--${s.tipo}" title="${AI_MARCAS_PUBLICAS[s.tipo].label}">${escaparAI(s.texto)}</mark>`
+    : escaparAI(s.texto);
+}
+
+function pintarTranscriptAI(conCursor) {
+  const box = document.getElementById('aiTranscript');
+  if (!box) return;
+  if (!aiTextoMostrado) {
+    box.innerHTML = '<span class="ai-vacio">esperando audio del orador…</span>';
+    pintarLeyendaAI([]);
+    return;
+  }
+  const pegadoAbajo = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const caret = conCursor ? '<span class="ai-caret"></span>' : '';
+
+  if (!aiMarcas.length) {
+    box.textContent = aiTextoMostrado;
+    if (conCursor) box.insertAdjacentHTML('beforeend', '<span class="ai-caret"></span>');
+    pintarLeyendaAI([]);
+  } else {
+    const segmentos = recortarSegmentos(segmentosDelObjetivo(), aiTextoMostrado.length);
+    box.innerHTML = segmentos.map(segmentoAHtml).join('') + caret;
+    pintarLeyendaAI(segmentos);
+  }
+
+  if (pegadoAbajo) box.scrollTop = box.scrollHeight;
+}
+
+let aiEstadoActual = { on: false, texto: 'conectando…' };
+
+function estadoAI(encendido, texto) {
+  aiEstadoActual = { on: !!encendido, texto };
+  repintarEstadoAI();
+}
+
+function repintarEstadoAI() {
+  document.getElementById('aiDot').classList.toggle('on', aiEstadoActual.on);
+  document.getElementById('aiStatusText').textContent =
+    aiEstadoActual.texto + (aiVivo ? ' · tiempo real' : ' · actualiza cada 5s');
+}
+
+// ═══════════════════════════════════════════════
+// CANAL EN VIVO (Pusher) — sólo mientras se mira AI Judge
+// ═══════════════════════════════════════════════
+let aiVivo = false;
+let aiPusher = null;
+let aiConectando = false;
+let aiMetricsEnVivo = false;
+
+async function configVivo() {
+  if (!CONFIG_VIVO) await cargarConfigVivo();
+  return CONFIG_VIVO;
+}
+
+function reprogramarPoll(ms) {
+  clearInterval(aiPollTimer);
+  aiPollTimer = setInterval(refrescarAI, ms);
+}
+
+async function conectarVivo() {
+  if (aiPusher || aiConectando || typeof Pusher === 'undefined') return;
+  aiConectando = true;
+
+  let cfg = null;
+  try {
+    cfg = await configVivo();
+    if (!cfg || !cfg.configurado || aiModo !== 'ai') return;
+    aiPusher = new Pusher(cfg.key, { cluster: cfg.cluster, forceTLS: true });
+  } catch {
+    return;
+  } finally {
+    aiConectando = false;
+  }
+
+  aiPusher.connection.bind('connected', () => {
+    aiVivo = true;
+    repintarEstadoAI();
+    reprogramarPoll(AI_INTERVALO_CON_VIVO_MS);
+  });
+
+  const degradar = () => {
+    if (aiModo !== 'ai') return;
+    if (!aiVivo && aiPollTimer) return;
+    aiVivo = false;
+    repintarEstadoAI();
+    reprogramarPoll(AI_INTERVALO_MS);
+  };
+  aiPusher.connection.bind('disconnected', degradar);
+  aiPusher.connection.bind('unavailable', degradar);
+  aiPusher.connection.bind('failed', degradar);
+  aiPusher.connection.bind('error', degradar);
+
+  const canal = aiPusher.subscribe(cfg.channel);
+  const ev = cfg.events || {};
+
+  canal.bind(ev.transcript || 'live-transcript', (d) => {
+    if (!d || !d.textChunk) return;
+    const cambio = aiEquipoVisto !== d.team;
+    cabeceraVivo(d.team, d.project);
+    fijarTextoAI(cambio ? d.textChunk : `${aiTextoObjetivo} ${d.textChunk}`.trim(), cambio);
+  });
+
+  canal.bind(ev.sync || 'sync-transcript', (d) => {
+    if (!d || typeof d.fullText !== 'string') return;
+    const cambio = aiEquipoVisto !== d.team;
+    cabeceraVivo(d.team, d.project);
+    if (cambio || d.fullText.length >= aiTextoObjetivo.length) {
+      fijarTextoAI(d.fullText, cambio);
+    }
+  });
+
+  canal.bind(ev.metrics || 'live-metrics', (d) => {
+    if (!d || !d.metrics) return;
+    if (d.team) cabeceraVivo(d.team, d.project);
+    aiMetricsEnVivo = true;
+    pintarMedidoresAI(d.metrics);
+    pintarRadarAI(d.metrics);
+  });
+
+  canal.bind(ev.finish || 'finish-pitch', () => {
+    aiEquipoVisto = null;
+    aiMetricsEnVivo = false;
+    refrescarAI();
+  });
+}
+
+function cabeceraVivo(equipo, proyecto) {
+  if (!equipo) return;
+  if (aiEquipoVisto !== equipo) { aiMetricsEnVivo = false; aiMarcas = []; aiFirmaMarcas = ''; }
+  aiEquipoVisto = equipo;
+  document.getElementById('aiEquipo').textContent = equipo;
+  if (proyecto !== undefined && proyecto !== null) {
+    document.getElementById('aiProyecto').textContent = proyecto || '';
+  }
+  estadoAI(true, 'en vivo · midiendo');
+}
+
+function desconectarVivo() {
+  aiVivo = false;
+  aiConectando = false;
+  if (!aiPusher) return;
+  try { aiPusher.disconnect(); } catch {}
+  aiPusher = null;
+}
+
+async function refrescarAI() {
+  if (aiModo !== 'ai') return;
+  let data = null;
+  try {
+    const res = await fetch(`/api/fichas?competencia=${encodeURIComponent(SLUG)}`);
+    if (res.ok) data = await res.json();
+  } catch {}
+
+  if (!FICHAS_ESTATICAS.length) {
+    await cargarFichasEstaticas();
+  }
+
+  const activa     = data && data.activeSession ? data.activeSession : null;
+  const terminadas = data && Array.isArray(data.finishedSessions) ? data.finishedSessions : [];
+
+  // ── Pitch en curso ──
+  if (activa && activa.team) {
+    const cambioEquipo = aiEquipoVisto !== activa.team;
+    aiEquipoVisto = activa.team;
+
+    estadoAI(true, 'en vivo · midiendo');
+    document.getElementById('aiEquipo').textContent   = activa.team;
+    document.getElementById('aiProyecto').textContent = activa.project || '';
+    const n = Number(activa.lecturas) || 0;
+    document.getElementById('aiLecturas').textContent = n ? `${n} lectura${n === 1 ? '' : 's'} de IA` : 'calibrando…';
+
+    const delServidor = activa.transcript || '';
+    if (cambioEquipo || delServidor.length > aiTextoObjetivo.length) {
+      fijarTextoAI(delServidor, cambioEquipo);
+    }
+
+    if (cambioEquipo) aiMetricsEnVivo = false;
+    if (!aiMetricsEnVivo) {
+      pintarMedidoresAI(activa.metrics);
+      pintarRadarAI(activa.metrics);
+    }
+
+    pintarPreguntasAI(activa.preguntas);
+    const marcasNuevas = Array.isArray(activa.marcas) ? activa.marcas : [];
+    const firmaMarcas = marcasNuevas.map((m) => `${m.tipo}:${m.cita}`).join('|');
+    if (firmaMarcas !== aiFirmaMarcas || cambioEquipo) {
+      aiFirmaMarcas = firmaMarcas;
+      aiMarcas = marcasNuevas;
+      if (!aiEscrituraTimer) pintarTranscriptAI(false);
+    }
+  } else {
+    aiEquipoVisto = null;
+    const totalFichas = terminadas.length + FICHAS_ESTATICAS.length;
+    estadoAI(false, totalFichas ? 'en pausa · sin pitch activo' : 'esperando el primer pitch');
+    document.getElementById('aiEquipo').textContent   = '—';
+    document.getElementById('aiProyecto').textContent = '';
+    document.getElementById('aiLecturas').textContent = '';
+    aiMarcas = []; aiFirmaMarcas = '';
+    fijarTextoAI('', true);
+    pintarMedidoresAI(null);
+    pintarRadarAI(null);
+    pintarPreguntasAI([]);
+  }
+
+  // ── Fichas ya cerradas (en vivo + fichas.json existentes) ──
+  const nombresEnVivo = new Set(terminadas.map(s => (s.team || '').toLowerCase()));
+  const estaticas = FICHAS_ESTATICAS.filter(f => !nombresEnVivo.has((f.group || '').toLowerCase()));
+  const total = terminadas.length + estaticas.length;
+
+  document.getElementById('aiFichasCount').textContent =
+    total ? `${total} alumno${total === 1 ? '' : 's'}` : '0';
+  const lista = document.getElementById('aiFichasList');
+
+  if (!total) {
+    lista.innerHTML = '<div class="ai-empty">todavía no cerró ningún alumno</div>';
+    return;
+  }
+
+  lista.innerHTML =
+    terminadas.map(s => fichaCompletaAI(s)).join('') +
+    estaticas.map(f => fichaEstaticaAI(f)).join('');
+}
+
+function radarFichaAI(m, tam) {
+  const lado = tam || 190;
+  const c = lado / 2;
+  const r = c - 24;
+  const n = AI_KEYS.length;
+  const angulo = (i) => (Math.PI * 2 * i) / n - Math.PI / 2;
+  const punto = (i, radio) => [
+    (c + Math.cos(angulo(i)) * radio).toFixed(1),
+    (c + Math.sin(angulo(i)) * radio).toFixed(1),
+  ];
+  const poligono = (radio) =>
+    AI_KEYS.map((_, i) => punto(i, radio).join(',')).join(' ');
+
+  const valores = AI_KEYS.map((k) => {
+    const v = Number(m && m[k]);
+    return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 50;
+  });
+
+  const anillos = [25, 50, 75, 100]
+    .map((p) => `<polygon points="${poligono((r * p) / 100)}" fill="none" stroke="rgba(34,197,94,.18)" stroke-width="1"/>`)
+    .join('');
+
+  const ejes = AI_KEYS.map((_, i) =>
+    `<line x1="${c}" y1="${c}" x2="${punto(i, r)[0]}" y2="${punto(i, r)[1]}" stroke="rgba(34,197,94,.18)" stroke-width="1"/>`
+  ).join('');
+
+  const forma = valores.map((v, i) => punto(i, (r * v) / 100).join(',')).join(' ');
+
+  const vertices = valores.map((v, i) => {
+    const [x, y] = punto(i, (r * v) / 100);
+    return `<circle cx="${x}" cy="${y}" r="2.6" fill="${colorMedidor(v)}"/>`;
+  }).join('');
+
+  const etiquetas = AI_KEYS.map((_, i) => {
+    const [x, y] = punto(i, r + 13);
+    const emoji = escaparAI(String(CRITERIA[i] || '').trim().split(' ')[0]);
+    return `<text x="${x}" y="${y}" font-size="11" text-anchor="middle" dominant-baseline="central">${emoji}</text>`;
+  }).join('');
+
+  return `<svg class="ai-ficha__radar" viewBox="0 0 ${lado} ${lado}" width="${lado}" height="${lado}" role="img" aria-label="Radar de los indicadores">
+    ${anillos}${ejes}
+    <polygon points="${forma}" fill="rgba(34,197,94,.16)" stroke="#22C55E" stroke-width="2" stroke-linejoin="round"/>
+    ${vertices}${etiquetas}
+  </svg>`;
+}
+
+function fichaCompletaAI(s) {
+  const equipo = s.team || 'Alumno';
+  const inicial = equipo.replace(/(equipo|grupo|alumno)\s*/i, '').trim().charAt(0).toUpperCase() || '·';
+
+  const m = s.metrics || null;
+  const valores = m ? AI_KEYS.map(k => Number(m[k])).filter(v => Number.isFinite(v)) : [];
+  const media = valores.length ? Math.round(valores.reduce((a, b) => a + b, 0) / valores.length) : null;
+
+  const medicion = m
+    ? `<div class="ai-ficha__medicion">
+        ${radarFichaAI(m)}
+        <div class="ai-ficha__pills">${CRITERIA.map((nombre, i) => {
+          const v = Number(m[AI_KEYS[i]]);
+          if (!Number.isFinite(v)) return '';
+          const c = colorMedidor(v);
+          return `<span class="ai-ficha__pill" style="color:${c};border-color:${c}44;background:${c}12;">${nombre} <strong>${Math.round(v)}</strong></span>`;
+        }).join('')}</div>
+      </div>`
+    : '<span class="ai-ficha__sinmedir">// sin mediciones registradas durante el pitch</span>';
+
+  let cuerpo;
+  if (s.analysis) {
+    cuerpo = buildFichaBody(parseFichaRaw(s.analysis), '#22C55E');
+  } else if (s.analysisError) {
+    const asomo = s.transcriptAsomo || (s.transcript || '').slice(0, 600);
+    cuerpo = `<p style="color:#FB923C;">No se pudo generar la ficha: ${escaparAI(s.analysisError)}</p>` +
+             (asomo ? `<p style="opacity:.7;margin-top:10px;">${escaparAI(asomo)}…</p>` : '');
+  } else {
+    cuerpo = '<p style="opacity:.6;">Ficha en generación…</p>';
+  }
+
+  const lecturas = Number(s.lecturas) || 0;
+  const meta = [
+    lecturas ? `${lecturas} lectura${lecturas === 1 ? '' : 's'} de IA` : '',
+    s.timestamp || '',
+  ].filter(Boolean).join(' · ');
+
+  return `<article class="ai-ficha">
+    <header class="ai-ficha__head">
+      <div class="ai-ficha__letra">${escaparAI(inicial)}</div>
+      <div class="ai-ficha__id">
+        <div class="ai-ficha__nombre">${escaparAI(equipo)}</div>
+        <div class="ai-ficha__proy">${escaparAI(s.project || meta || '')}</div>
+      </div>
+      <div class="ai-ficha__score">
+        <div class="ai-ficha__num">${media === null ? '—' : media}</div>
+        <div class="ai-ficha__den">${media === null ? 'sin medir' : '/ 100 · medición IA'}</div>
+      </div>
+    </header>
+    ${medicion}
+    <div class="ai-ficha__cuerpo">${cuerpo}${bloquePreguntasFicha(s.preguntas)}</div>
+  </article>`;
+}
+
+function fichaEstaticaAI(f) {
+  const equipo = f.group || 'Alumno';
+  const inicial = equipo.replace(/(equipo|grupo|alumno)\s*/i, '').trim().charAt(0).toUpperCase() || '·';
+  const gd = DATA.find(d => d.team.toLowerCase() === equipo.toLowerCase()) || null;
+
+  const metrics100 = gd
+    ? Object.fromEntries(AI_KEYS.map((k, i) => [k, Math.round((gd.scores[i] || 0) * 20)]))
+    : null;
+
+  const medicion = gd
+    ? `<div class="ai-ficha__medicion">
+        ${radarFichaAI(metrics100)}
+        <div class="ai-ficha__pills">${CRITERIA.map((nombre, i) => {
+          const s = gd.scores[i];
+          const v = Math.round(s * 20);
+          const c = colorMedidor(v);
+          return `<span class="ai-ficha__pill" style="color:${c};border-color:${c}44;background:${c}12;">${nombre} <strong>${s.toFixed(1)}</strong></span>`;
+        }).join('')}</div>
+      </div>`
+    : '';
+
+  const cuerpo = buildFichaBody(parseFichaRaw(f.raw || ''), '#22C55E');
+
+  return `<article class="ai-ficha">
+    <header class="ai-ficha__head">
+      <div class="ai-ficha__letra">${escaparAI(inicial)}</div>
+      <div class="ai-ficha__id">
+        <div class="ai-ficha__nombre">${escaparAI(equipo)}</div>
+        <div class="ai-ficha__proy">${escaparAI(f.proyecto || '')}</div>
+      </div>
+      <div class="ai-ficha__score">
+        <div class="ai-ficha__num">${gd ? gd.media.toFixed(2) : '—'}</div>
+        <div class="ai-ficha__den">${gd ? '/ 5.00 · evaluación IA' : 'ficha IA'}</div>
+      </div>
+    </header>
+    ${medicion}
+    <div class="ai-ficha__cuerpo">${cuerpo}</div>
+  </article>`;
+}
+
+let aiPreguntasVistas = '';
+
+function pintarPreguntasAI(preguntas) {
+  const card = document.getElementById('aiPreguntasCard');
+  const lista = document.getElementById('aiPreguntas');
+  const limpias = (Array.isArray(preguntas) ? preguntas : [])
+    .map(p => String(p || '').trim())
+    .filter(Boolean)
+    .slice(0, 6);
+
+  const firma = limpias.join('␟');
+  if (firma === aiPreguntasVistas) return;
+  aiPreguntasVistas = firma;
+
+  card.hidden = limpias.length === 0;
+  lista.innerHTML = limpias.map(p => `<li class="ai-pregunta">${escaparAI(p)}</li>`).join('');
+}
+
+function bloquePreguntasFicha(preguntas) {
+  const limpias = (Array.isArray(preguntas) ? preguntas : [])
+    .map(p => String(p || '').trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  if (!limpias.length) return '';
+  return `<div class="ai-ficha__preguntas">
+    <span class="ai-tag">preguntas_para_el_cierre</span>
+    <ol class="ai-preguntas">${limpias.map(p => `<li class="ai-pregunta">${escaparAI(p)}</li>`).join('')}</ol>
+  </div>`;
+}
+
+function escaparAI(t) {
+  return String(t == null ? '' : t)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+window.addEventListener('popstate', () => {
+  setModo(pideVistaAI() ? 'ai' : 'humano', true);
+});
 
 // ═══════════════════════════════════════════════
 // INIT
 // ═══════════════════════════════════════════════
-loadData(true);
-setInterval(() => loadData(false), 10000);
+(async () => {
+  await Promise.all([cargarConfigVivo(), cargarFichasEstaticas()]);
+  if (pideVistaAI()) setModo('ai', true);
+  await loadData(true);
+  if (aiModo === 'ai') refrescarAI();
+  setInterval(() => { if (aiModo !== 'ai') loadData(false); }, 15000);
+})();
 </script>
 </body>
 </html>

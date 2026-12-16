@@ -1,0 +1,11 @@
+node_modules
+.next
+*.tsbuildinfo
+.DS_Store
+*.log
+.env
+.env.local
+
+data/
+.vercel
+logos latam genericos/

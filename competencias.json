@@ -1,0 +1,53 @@
+{
+  "_comment": "Registro de competición para Demo Day eCI – Programa de Agentes de AI.",
+  "competencias": [
+    {
+      "slug": "demo-aiagents-eci",
+      "nombre": "Programa de Agentes de AI",
+      "nombreCorto": "Agentes de AI",
+      "evento": "Demo Day eCI",
+      "organizador": "eCommerce Institute",
+      "acento": "#ff6b35",
+      "sheetId": "1q0RMckS9DcJSzmX6RUmlfdfd-PkH_pvK-rcpIrK-5GY",
+      "sheetName": "Analisis",
+      "equiposEsperados": 11,
+      "indicadores": [
+        {
+          "key": "vivo",
+          "icon": "⚡",
+          "label": "Funciona en Vivo (Los Fierros)",
+          "short": "Funciona",
+          "description": "Si corrió de verdad delante de todos: demo en vivo que no falló, con el sistema haciendo el trabajo. Un video grabado o una diapositiva no cuentan."
+        },
+        {
+          "key": "arquitectura",
+          "icon": "🧠",
+          "label": "Arquitectura Agéntica (El Cerebro)",
+          "short": "Arquitectura",
+          "description": "Calidad del diseño agéntico: orquestación entre agentes, conectores, prompts, memoria, manejo de errores y human-in-the-loop."
+        },
+        {
+          "key": "relevancia",
+          "icon": "🎯",
+          "label": "Relevancia del Caso de Uso (El Dolor)",
+          "short": "Relevancia",
+          "description": "Qué tan real y grande es el dolor que resuelve, y para quién. Un dolor concreto de alguien identificable pesa más que un problema general."
+        },
+        {
+          "key": "impacto",
+          "icon": "📈",
+          "label": "Impacto Medible (La Aguja)",
+          "short": "Impacto",
+          "description": "Números concretos: horas ahorradas, costo, volumen procesado, tiempo en producción, porcentaje de mejora. Los adjetivos no son impacto."
+        },
+        {
+          "key": "envidia",
+          "icon": "🔥",
+          "label": "¿Me lo Robo? (La Envidia Sana)",
+          "short": "¿Me lo robo?",
+          "description": "Cuántas ganas dan de copiarle la idea: originalidad, y qué tan aplicable es a otros negocios más allá del suyo."
+        }
+      ]
+    }
+  ]
+}
