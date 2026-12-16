@@ -116,6 +116,10 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
   const [avisoEquipos, setAvisoEquipos] = useState("");
 
   const [isRecording, setIsRecording] = useState(false);
+  const [audioSource, setAudioSource] = useState<"sistema" | "mic">("sistema");
+  const [sumarMic, setSumarMic] = useState(true);
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [transcript, setTranscript] = useState<string[]>([]);
   const [interimText, setInterimText] = useState("");
   const [isFinishing, setIsFinishing] = useState(false);
@@ -148,6 +152,8 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
   const socketRef = useRef<WebSocket | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const extraStreamsRef = useRef<MediaStream[]>([]);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const transcriptBoxRef = useRef<HTMLDivElement | null>(null);
 
   // El handler del WebSocket vive fuera del ciclo de render: si leyera el
@@ -315,8 +321,29 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    if (extraStreamsRef.current.length > 0) {
+      extraStreamsRef.current.forEach((s) => s.getTracks().forEach((t) => t.stop()));
+      extraStreamsRef.current = [];
+    }
+    if (audioCtxRef.current) {
+      try { audioCtxRef.current.close(); } catch {}
+      audioCtxRef.current = null;
+    }
     setIsRecording(false);
   }, []);
+
+  const cargarDispositivosAudio = useCallback(async () => {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const inputs = list.filter((d) => d.kind === "audioinput");
+      setMicDevices(inputs);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    cargarDispositivosAudio();
+  }, [cargarDispositivosAudio]);
 
   const publicar = useCallback(async (payload: Record<string, unknown>) => {
     try {
@@ -598,8 +625,78 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
         return;
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
+      const tieneStreamVivo =
+        esReintento &&
+        streamRef.current &&
+        streamRef.current.getAudioTracks().some((t) => t.readyState === "live");
+
+      let stream: MediaStream;
+      if (tieneStreamVivo && streamRef.current) {
+        stream = streamRef.current;
+      } else if (audioSource === "sistema") {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+          systemAudio: "include",
+        } as any);
+
+        const sysAudioTracks = displayStream.getAudioTracks();
+        if (sysAudioTracks.length === 0) {
+          displayStream.getTracks().forEach((t) => t.stop());
+          setHealth({
+            tone: "bad",
+            msg: "No se capturó audio del sistema. Tildá 'Compartir audio del sistema' en Chrome.",
+          });
+          alert(
+            "No llegó audio desde la pantalla compartida.\n\n" +
+              "En el selector de Chrome:\n" +
+              "1. Elegí la pestaña 'Toda la pantalla' (o la pestaña de Zoom si lo usás web).\n" +
+              "2. Tildá 'Compartir también audio del sistema' abajo a la izquierda.\n" +
+              "3. Tocá Compartir."
+          );
+          return;
+        }
+
+        extraStreamsRef.current.push(displayStream);
+
+        if (sumarMic) {
+          try {
+            const micStream = await navigator.mediaDevices.getUserMedia({
+              audio: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : true,
+            });
+            extraStreamsRef.current.push(micStream);
+            const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+            const ctx = new AudioCtx();
+            audioCtxRef.current = ctx;
+            const dest = ctx.createMediaStreamDestination();
+            ctx.createMediaStreamSource(new MediaStream(sysAudioTracks)).connect(dest);
+            ctx.createMediaStreamSource(micStream).connect(dest);
+            stream = dest.stream;
+          } catch {
+            // Si el mic falla, seguimos con el audio de Zoom/sistema solo.
+            stream = new MediaStream(sysAudioTracks);
+          }
+        } else {
+          stream = new MediaStream(sysAudioTracks);
+        }
+        streamRef.current = stream;
+      } else {
+        const audioConstraints: MediaTrackConstraints | boolean = selectedDeviceId
+          ? {
+              deviceId: { exact: selectedDeviceId },
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            }
+          : true;
+        stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+        streamRef.current = stream;
+        cargarDispositivosAudio();
+      }
 
       let mimeType = "audio/webm";
       if (typeof MediaRecorder !== "undefined") {
@@ -1371,13 +1468,114 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
                 dashboard sabe dibujar. Peor todavía, si la ficha final fallaba
                 se guardaba ese análisis a medio pitch EN SU LUGAR, con otro
                 formato y sin decir que era parcial. */}
+            {/* Selector de fuente de audio (Zoom / Sistema vs Micrófono) */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                marginBottom: 12,
+                padding: "10px 12px",
+                borderRadius: 10,
+                background: "rgba(255,255,255,.03)",
+                border: "1px solid var(--border)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`btn ${audioSource === "sistema" ? "btn--rec" : "btn--ghost"}`}
+                    style={{ padding: "6px 12px", fontSize: "0.75rem" }}
+                    disabled={isRecording}
+                    onClick={() => setAudioSource("sistema")}
+                  >
+                    🖥 Audio de Zoom / Sistema
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${audioSource === "mic" ? "btn--rec" : "btn--ghost"}`}
+                    style={{ padding: "6px 12px", fontSize: "0.75rem" }}
+                    disabled={isRecording}
+                    onClick={() => {
+                      setAudioSource("mic");
+                      cargarDispositivosAudio();
+                    }}
+                  >
+                    🎙 Micrófono / Dispositivo
+                  </button>
+                </div>
+
+                {audioSource === "sistema" && (
+                  <label
+                    className="mono"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      fontSize: "0.72rem",
+                      color: "var(--text2)",
+                      cursor: isRecording ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={sumarMic}
+                      disabled={isRecording}
+                      onChange={(e) => setSumarMic(e.target.checked)}
+                      style={{ accentColor: "var(--brand)" }}
+                    />
+                    ＋ Sumar mi micrófono
+                  </label>
+                )}
+              </div>
+
+              {audioSource === "sistema" ? (
+                <div className="muted mono" style={{ fontSize: "0.7rem", lineHeight: 1.45 }}>
+                  Para Zoom en Mac: al tocar Grabar, elegí <strong>Toda la pantalla</strong> y tildá{" "}
+                  <strong>&quot;Compartir también audio del sistema&quot;</strong>.
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <select
+                    className="select"
+                    style={{ flex: 1, fontSize: "0.78rem", padding: "6px 10px" }}
+                    value={selectedDeviceId}
+                    disabled={isRecording}
+                    onChange={(e) => setSelectedDeviceId(e.target.value)}
+                  >
+                    <option value="">Dispositivo por defecto del sistema</option>
+                    {micDevices.map((d, idx) => (
+                      <option key={d.deviceId || idx} value={d.deviceId}>
+                        {d.label || `Micrófono ${idx + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    style={{ padding: "6px 10px", fontSize: "0.75rem" }}
+                    disabled={isRecording}
+                    onClick={cargarDispositivosAudio}
+                    title="Actualizar lista de micrófonos"
+                  >
+                    ↻
+                  </button>
+                </div>
+              )}
+            </div>
+
             <div className="console__actions">
               <button
                 className={`btn console__rec ${isRecording ? "btn--stop" : "btn--rec"}`}
                 onClick={toggleRecording}
                 disabled={isFinishing}
               >
-                {isRecording ? "⏹  Detener micrófono" : "🎙  Grabar micrófono"}
+                {isRecording
+                  ? "⏹  Detener captura"
+                  : audioSource === "sistema"
+                  ? "🖥  Grabar audio de Zoom"
+                  : "🎙  Grabar micrófono"}
               </button>
 
               <button className="btn btn--ghost" onClick={finishSession} disabled={isFinishing}>
