@@ -120,6 +120,7 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
   const [sumarMic, setSumarMic] = useState(true);
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
+  const [audioLevel, setAudioLevel] = useState(0);
   const [transcript, setTranscript] = useState<string[]>([]);
   const [interimText, setInterimText] = useState("");
   const [isFinishing, setIsFinishing] = useState(false);
@@ -154,6 +155,7 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
   const streamRef = useRef<MediaStream | null>(null);
   const extraStreamsRef = useRef<MediaStream[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterTimerRef = useRef<number | null>(null);
   const transcriptBoxRef = useRef<HTMLDivElement | null>(null);
 
   // El handler del WebSocket vive fuera del ciclo de render: si leyera el
@@ -325,6 +327,11 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
       extraStreamsRef.current.forEach((s) => s.getTracks().forEach((t) => t.stop()));
       extraStreamsRef.current = [];
     }
+    if (meterTimerRef.current !== null) {
+      clearInterval(meterTimerRef.current);
+      meterTimerRef.current = null;
+    }
+    setAudioLevel(0);
     if (audioCtxRef.current) {
       try { audioCtxRef.current.close(); } catch {}
       audioCtxRef.current = null;
@@ -685,18 +692,42 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
         }
         streamRef.current = stream;
       } else {
-        const audioConstraints: MediaTrackConstraints | boolean = selectedDeviceId
-          ? {
-              deviceId: { exact: selectedDeviceId },
-              echoCancellation: false,
-              noiseSuppression: false,
-              autoGainControl: false,
-            }
-          : true;
+        // IMPORTANTE: desactivar echoCancellation/noiseSuppression SIEMPRE,
+        // incluso con "Dispositivo por defecto". Si queda activo, Chrome cancela
+        // automáticamente el audio que sale por los parlantes (Zoom / YouTube)
+        // y Deepgram recibe silencio puro.
+        const audioConstraints: MediaTrackConstraints = {
+          ...(selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : {}),
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        };
         stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
         streamRef.current = stream;
         cargarDispositivosAudio();
       }
+
+      // Medidor de nivel en vivo (VU meter) para ver al instante si entra señal.
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        const meterCtx = audioCtxRef.current || new AudioCtx();
+        if (!audioCtxRef.current) audioCtxRef.current = meterCtx;
+        const analyser = meterCtx.createAnalyser();
+        analyser.fftSize = 256;
+        meterCtx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Uint8Array(analyser.frequencyBinCount);
+        if (meterTimerRef.current !== null) clearInterval(meterTimerRef.current);
+        meterTimerRef.current = window.setInterval(() => {
+          analyser.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / buf.length);
+          setAudioLevel(Math.min(100, Math.round(rms * 320)));
+        }, 100);
+      } catch {}
 
       let mimeType = "audio/webm";
       if (typeof MediaRecorder !== "undefined") {
@@ -1444,6 +1475,41 @@ export default function Copiloto({ comp }: { comp: Competencia }) {
                   flojo: marcas.filter((m) => m.tipo === "flojo").length,
                 }}
               />
+            )}
+
+            {isRecording && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  marginBottom: 10,
+                  fontSize: "0.7rem",
+                }}
+                className="mono muted"
+              >
+                <span style={{ whiteSpace: "nowrap" }}>
+                  Nivel de audio: <strong style={{ color: audioLevel > 4 ? "#22C55E" : "#FB923C" }}>{audioLevel > 4 ? "RECIBIENDO" : "SIN SEÑAL"}</strong>
+                </span>
+                <div
+                  style={{
+                    flex: 1,
+                    height: 6,
+                    borderRadius: 99,
+                    background: "rgba(255,255,255,.08)",
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.max(2, audioLevel)}%`,
+                      height: "100%",
+                      background: audioLevel > 4 ? "#22C55E" : "#6b7280",
+                      transition: "width 90ms linear",
+                    }}
+                  />
+                </div>
+              </div>
             )}
 
             <div className="transcript transcript--op" ref={transcriptBoxRef}>
