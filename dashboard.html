@@ -2298,9 +2298,16 @@ async function refrescarAI() {
   }
 
   // ── Fichas ya cerradas (en vivo + fichas.json existentes) ──
-  const nombresEnVivo = new Set(terminadas.map(s => (s.team || '').toLowerCase()));
+  const estaticasPorNombre = new Map(FICHAS_ESTATICAS.map(f => [(f.group || '').toLowerCase(), f]));
+  const terminadasFiltradas = terminadas.filter(s => {
+    const key = (s.team || '').toLowerCase();
+    // Si la sesión en vivo quedó sin análisis pero ya tenemos ficha completa en fichas.json, manda la completa.
+    if (!s.analysis && estaticasPorNombre.has(key)) return false;
+    return true;
+  });
+  const nombresEnVivo = new Set(terminadasFiltradas.map(s => (s.team || '').toLowerCase()));
   const estaticas = FICHAS_ESTATICAS.filter(f => !nombresEnVivo.has((f.group || '').toLowerCase()));
-  const total = terminadas.length + estaticas.length;
+  const total = terminadasFiltradas.length + estaticas.length;
 
   document.getElementById('aiFichasCount').textContent =
     total ? `${total} alumno${total === 1 ? '' : 's'}` : '0';
@@ -2312,7 +2319,7 @@ async function refrescarAI() {
   }
 
   lista.innerHTML =
-    terminadas.map(s => fichaCompletaAI(s)).join('') +
+    terminadasFiltradas.map(s => fichaCompletaAI(s)).join('') +
     estaticas.map(f => fichaEstaticaAI(f)).join('');
 }
 
@@ -2417,6 +2424,15 @@ function fichaCompletaAI(s) {
 }
 
 function fichaEstaticaAI(f) {
+  if (f.metrics) {
+    return fichaCompletaAI({
+      team: f.group || 'Alumno',
+      project: f.proyecto || '',
+      metrics: f.metrics,
+      analysis: f.raw || '',
+      preguntas: f.preguntas || [],
+    });
+  }
   const equipo = f.group || 'Alumno';
   const inicial = equipo.replace(/(equipo|grupo|alumno)\s*/i, '').trim().charAt(0).toUpperCase() || '·';
   const gd = DATA.find(d => d.team.toLowerCase() === equipo.toLowerCase()) || null;
